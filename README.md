@@ -17,9 +17,9 @@ A full-stack cab-booking demo. A passenger picks a pickup and drop-off point on 
 
 ## Tech stack
 
-- **Backend:** Java 17, Spring Boot, Spring MVC, Spring Data JPA / Hibernate, Bean Validation, WebSocket (STOMP), H2, Maven
+- **Backend:** Java 17, Spring Boot, Spring MVC, Spring Data JPA / Hibernate, Bean Validation, WebSocket (STOMP), PostgreSQL 16, Maven
 - **Frontend:** Angular, TypeScript, Bootstrap, Leaflet
-- **Testing:** JUnit 5, Mockito, AssertJ
+- **Testing:** JUnit 5, Mockito, AssertJ, H2 (in-memory, tests only)
 - **DevOps:** Docker, Docker Compose, GitHub Actions
 
 ## Architecture
@@ -28,20 +28,28 @@ A full-stack cab-booking demo. A passenger picks a pickup and drop-off point on 
 flowchart LR
   Browser["Angular app<br/>(Leaflet map)"] -- "REST /api" --> API["Spring Boot API"]
   Browser <-- "STOMP /ws" --> API
-  API --> DB[("H2 in-memory DB")]
+  API --> DB[("PostgreSQL 16<br/>persistent volume")]
 ```
 
-The browser calls the REST API for actions such as booking a ride and receives live driver positions and ride updates over a STOMP WebSocket.
+The browser calls the REST API for actions such as booking a ride and receives live driver positions and ride updates over a STOMP WebSocket. Data is stored in PostgreSQL.
 
 ## Quick start
 
-Prerequisites: Docker Desktop. The three repos need to be cloned side by side.
+Prerequisites: Docker Desktop. Clone the three repos so that the build paths in `docker-compose.yml` resolve (`../icab-backend` and `../../icab-frontend` relative to this repo).
+
+Create your local environment file (it is git-ignored):
+
+```powershell
+copy .env.example .env
+```
+
+Edit `.env` and set `DB_PASSWORD` to a password of your choice, then start everything:
 
 ```powershell
 docker compose up --build
 ```
 
-Once the containers are up, load the demo data (passenger Sam and four drivers):
+Once the containers are up, load the demo data (passenger Sam and four drivers) once:
 
 ```powershell
 .\seed.ps1
@@ -49,7 +57,15 @@ Once the containers are up, load the demo data (passenger Sam and four drivers):
 
 Open **http://localhost:4200**. The API runs on `http://localhost:8080`.
 
-H2 is in-memory, so restarting the backend clears all data. Re-run `seed.ps1` after each restart.
+Data is stored in PostgreSQL on the named Docker volume `icab_pgdata`, so it survives `docker compose down` and restarts. To wipe the database and start clean, run `docker compose down -v`.
+
+### Configuration
+
+| Variable | Used by | Purpose |
+|----------|---------|---------|
+| `DB_PASSWORD` | `.env` | Password for the PostgreSQL `postgres` user |
+| `DB_URL` | backend | JDBC URL (set to `jdbc:postgresql://db:5432/icab` in Compose) |
+| `DB_USERNAME` | backend | Database user (`postgres`) |
 
 ## How a ride works
 
@@ -98,6 +114,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/rides `
 - WebSocket origins are restricted (`app.allowed-origins`, defaulting to localhost) instead of `*`.
 - Responses include `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a restrictive `Content-Security-Policy`. API responses are sent with `Cache-Control: no-store`.
 - No REST CORS is enabled. The browser reaches the API through the same origin (dev proxy / nginx).
+- The database password is read from environment variables and is not stored in the repository.
 
 ## Testing and CI
 
@@ -106,7 +123,7 @@ cd icab-backend
 .\mvnw.cmd test
 ```
 
-There are 8 tests. 7 are service-layer unit tests for the ride logic (nearest-driver selection, no-driver, unknown passenger, invalid state, completion) using Mockito and AssertJ, plus a Spring context test. GitHub Actions builds and tests the backend and builds the frontend on every push and pull request.
+There are 9 tests: 8 service-layer unit tests for the ride logic (nearest-driver selection, no-driver, unknown passenger, invalid state, completion) using Mockito and AssertJ, and one Spring context test. Tests run against in-memory H2 through `src/test/resources/application.properties`, so they need no database. GitHub Actions builds and tests the backend and builds the frontend on every push and pull request.
 
 ## Screenshots
 
@@ -116,7 +133,7 @@ There are 8 tests. 7 are service-layer unit tests for the ride logic (nearest-dr
 
 ## Known limitations and next steps
 
-- H2 is in-memory. A real deployment would use PostgreSQL or MySQL with migrations such as Flyway.
+- Hibernate manages the schema with `ddl-auto=update`. A real deployment would use migrations such as Flyway.
 - There is no authentication or authorization yet. Spring Security with JWT would be the next layer.
 - Routes are straight lines. Real-road routing (for example OSRM) is planned as an optional addition.
 - Driver movement is simulated.
