@@ -1,5 +1,11 @@
 $base = "http://localhost:8080/api"
 
+$existing = @(Invoke-RestMethod -Uri "$base/drivers")
+if ($existing.Count -gt 0) {
+  Write-Host "Data already present ($($existing.Count) drivers). Skipping seed."
+  exit 0
+}
+
 Invoke-RestMethod -Method Post -Uri "$base/passengers" -ContentType "application/json" -Body '{"name":"Sam"}'
 
 $drivers = @(
